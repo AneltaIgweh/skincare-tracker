@@ -15,7 +15,7 @@ Add it to an iPhone Home Screen:
 
 Open the icon when you do the routine. After one online visit it can also open offline.
 
-Each product how-to includes a short silent video. If your phone asks for less motion, the clip stays on its poster until you press Play.
+Each product how-to includes a short video. It starts muted. Tap for sound when you want the voiceover. If your phone asks for less motion, the clip stays on its poster until you press Play.
 
 ## Open it on this computer
 

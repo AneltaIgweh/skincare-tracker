@@ -239,7 +239,7 @@ test("each product has a short tutorial video and poster", () => {
     const poster = path.join(__dirname, "..", "assets", "videos", id + ".jpg");
     assert.equal(fs.existsSync(video), true, video);
     assert.equal(fs.existsSync(poster), true, poster);
-    assert.ok(fs.statSync(video).size < 1500000, id + " video is too large");
+    assert.ok(fs.statSync(video).size < 3000000, id + " video is too large");
     assert.ok(fs.statSync(video).size > 1000, id + " video is empty");
   });
 });

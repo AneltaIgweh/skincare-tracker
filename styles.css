@@ -403,10 +403,13 @@ main {
 .player { display: flex; flex-direction: column; gap: 8px; }
 .tutorial-video {
   width: 100%;
+  max-height: 68vh;
+  object-fit: contain;
   background: #1c2824;
   border-radius: 16px;
   display: block;
 }
+.btn-sound { background: var(--sage); color: white; border-color: var(--sage); }
 .player-controls { display: flex; gap: 8px; }
 .player-controls .btn { flex: 1; }
 .stage {

@@ -740,14 +740,24 @@
     if (!R.PRODUCTS[productId]) return "";
     var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var playLabel = reduce ? "Play" : "Pause";
-    return '<div class="player"><video class="tutorial-video" poster="assets/videos/' + productId + '.jpg" playsinline webkit-playsinline muted loop preload="metadata"' + (reduce ? "" : " autoplay") + '>'
+    return '<div class="player"><video class="tutorial-video" poster="assets/videos/' + productId + '.jpg" playsinline webkit-playsinline muted preload="metadata"' + (reduce ? "" : " autoplay loop") + '>'
       + '<source src="assets/videos/' + productId + '.mp4" type="video/mp4"></video>'
       + '<div class="player-controls">'
+      + '<button type="button" class="btn btn-small btn-sound" data-action="video-unmute">Tap for sound</button>'
       + '<button type="button" class="btn btn-small" data-action="video-toggle">' + playLabel + '</button>'
-      + '<button type="button" class="btn btn-small" data-action="video-replay">Replay</button>'
+      + '<button type="button" class="btn btn-small" data-action="video-replay" hidden>Replay</button>'
       + '</div></div>';
   }
   function initVideos() {
+    document.querySelectorAll("video.tutorial-video").forEach(function (video) {
+      video.addEventListener("ended", function () {
+        var player = video.closest(".player");
+        var toggle = player && player.querySelector("[data-action='video-toggle']");
+        var replay = player && player.querySelector("[data-action='video-replay']");
+        if (toggle) toggle.textContent = "Play";
+        if (replay) replay.hidden = false;
+      });
+    });
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     document.querySelectorAll("video.tutorial-video").forEach(function (video) {
       var pending = video.play();
@@ -1059,23 +1069,33 @@
     var node = event.target.closest("[data-action]");
     if (!node) return;
     var action = node.getAttribute("data-action");
-    if (action === "video-toggle" || action === "video-replay") {
+    if (action === "video-toggle" || action === "video-replay" || action === "video-unmute") {
       var player = node.closest(".player");
       var video = player && player.querySelector("video");
       if (!video) return;
-      if (action === "video-replay") {
-        video.currentTime = 0;
-        var replay = video.play();
-        if (replay && replay.catch) replay.catch(function () {});
-        var toggleBtn = player.querySelector("[data-action='video-toggle']");
+      var toggleBtn = player.querySelector("[data-action='video-toggle']");
+      var replayBtn = player.querySelector("[data-action='video-replay']");
+      function startPlayback() {
+        var pending = video.play();
+        if (pending && pending.catch) pending.catch(function () {});
         if (toggleBtn) toggleBtn.textContent = "Pause";
+      }
+      if (action === "video-unmute") {
+        video.muted = false;
+        video.loop = false;
+        video.removeAttribute("loop");
+        node.hidden = true;
+        if (replayBtn) replayBtn.hidden = false;
+        startPlayback();
+      } else if (action === "video-replay") {
+        video.currentTime = 0;
+        if (!video.muted) video.loop = false;
+        startPlayback();
       } else if (video.paused) {
-        var started = video.play();
-        if (started && started.catch) started.catch(function () {});
-        node.textContent = "Pause";
+        startPlayback();
       } else {
         video.pause();
-        node.textContent = "Play";
+        if (toggleBtn) toggleBtn.textContent = "Play";
       }
       return;
     }
