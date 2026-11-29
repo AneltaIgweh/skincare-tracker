@@ -872,7 +872,7 @@
       weekNumber: ctx.weekNumber,
       weekday: ctx.weekday,
       weekdayName: WEEKDAYS[ctx.weekday],
-      intro: ctx.weekNumber > 4 ? "Ongoing week. Follow the full week 4 schedule." : INTROS[ctx.phase],
+      intro: ctx.weekNumber > 4 ? ("Week " + ctx.weekNumber + " follows the full week 4 routine.") : INTROS[ctx.phase],
       morning: items.filter(function (item) { return item.session === "am"; }),
       night: items.filter(function (item) { return item.session === "pm"; }),
       warnings: buildWarnings(ctx),
@@ -1324,6 +1324,91 @@ function describeTomorrow(startDate, iso, record, differinEnabled) {
     }
   };
 
+  function sessionScore(plan, session) {
+    var items = (session === "am" ? plan.morning : plan.night).filter(function (item) {
+      return !item.virtual && !item.optional && item.status !== "blocked" && !item.conflict;
+    });
+    return {
+      done: items.filter(function (item) { return item.status === "done"; }).length,
+      total: items.length
+    };
+  }
+
+  function activeWasScheduled(plan, id) {
+    var found = null;
+    allItems(plan).forEach(function (item) {
+      if (item.id === id) found = item;
+    });
+    return !!(found && found.status !== "blocked");
+  }
+
+  function buildProgress(startDate, days, differinEnabled, throughISO) {
+    var emptyTotals = { bhaUsed: 0, bhaScheduled: 0, saUsed: 0, saScheduled: 0, amlUsed: 0, amlScheduled: 0, irritatedDays: 0, shavedLegDays: 0, shavedChinDays: 0, skippedDays: 0 };
+    if (!startDate || !throughISO || daysBetween(startDate, throughISO) < 0) {
+      return { weeks: [], currentStreak: 0, bestStreak: 0, totals: emptyTotals };
+    }
+    var end = throughISO;
+    Object.keys(days || {}).forEach(function (iso) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && iso > end && daysBetween(startDate, iso) >= 0) end = iso;
+    });
+    var lastWeek = weekNumberOf(startDate, end);
+    var buckets = {};
+    var dayRows = [];
+    var best = 0;
+    var run = 0;
+    var totals = { bhaUsed: 0, bhaScheduled: 0, saUsed: 0, saScheduled: 0, amlUsed: 0, amlScheduled: 0, irritatedDays: 0, shavedLegDays: 0, shavedChinDays: 0, skippedDays: 0 };
+    var cursor = startDate;
+    var guard = 0;
+    while (cursor <= end && guard < 20000) {
+      var rec = (days && days[cursor]) || blankDay();
+      var checks = rec.checks || [];
+      var built = planForDate(startDate, cursor, rec, differinEnabled);
+      var base = planForDate(startDate, cursor, blankDay(), differinEnabled);
+      var plan = built.plan;
+      var morning = sessionScore(plan, "am");
+      var night = sessionScore(plan, "pm");
+      var score = completion(plan);
+      var complete = score.total > 0 && score.done === score.total;
+      if (complete) {
+        run += 1;
+        if (run > best) best = run;
+      } else if (cursor !== end) {
+        run = 0;
+      }
+      var week = built.weekNumber;
+      if (!buckets[week]) {
+        buckets[week] = { week: week, morningDone: 0, morningTotal: 0, nightDone: 0, nightTotal: 0, bhaUsed: 0, saUsed: 0, amlUsed: 0 };
+      }
+      var bucket = buckets[week];
+      bucket.morningDone += morning.done;
+      bucket.morningTotal += morning.total;
+      bucket.nightDone += night.done;
+      bucket.nightTotal += night.total;
+      if (activeWasScheduled(base.plan, "pm-bha")) totals.bhaScheduled += 1;
+      if (activeWasScheduled(base.plan, "pm-sa")) totals.saScheduled += 1;
+      if (activeWasScheduled(base.plan, "pm-amlactin")) totals.amlScheduled += 1;
+      if (checks.indexOf("pm-bha") !== -1) { totals.bhaUsed += 1; bucket.bhaUsed += 1; }
+      if (checks.indexOf("pm-sa") !== -1) { totals.saUsed += 1; bucket.saUsed += 1; }
+      if (checks.indexOf("pm-amlactin") !== -1) { totals.amlUsed += 1; bucket.amlUsed += 1; }
+      if (rec.irritated) totals.irritatedDays += 1;
+      if (rec.shavedLegs) totals.shavedLegDays += 1;
+      if (rec.shavedChin) totals.shavedChinDays += 1;
+      if (cursor < end && score.done === 0) totals.skippedDays += 1;
+      dayRows.push({ iso: cursor, complete: complete });
+      cursor = addDays(cursor, 1);
+      guard += 1;
+    }
+    var currentStreak = 0;
+    for (var i = dayRows.length - 1; i >= 0; i -= 1) {
+      if (dayRows[i].iso === end && !dayRows[i].complete) continue;
+      if (!dayRows[i].complete) break;
+      currentStreak += 1;
+    }
+    var weeks = [];
+    for (var w = 1; w <= lastWeek; w += 1) weeks.push(buckets[w]);
+    return { weeks: weeks, currentStreak: currentStreak, bestStreak: best, totals: totals };
+  }
+
   return {
     VERSION: 1,
     WEEKDAYS: WEEKDAYS,
@@ -1355,6 +1440,8 @@ function describeTomorrow(startDate, iso, record, differinEnabled) {
     serialize: serialize,
     parseBackup: parseBackup,
     bhaScheduled: bhaScheduled,
-    saScheduled: saScheduled
+    saScheduled: saScheduled,
+    buildProgress: buildProgress,
+    sessionScore: sessionScore
   };
 });

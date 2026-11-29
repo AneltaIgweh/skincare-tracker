@@ -5,6 +5,7 @@ var ASSETS = [
   "./styles.css",
   "./routine.js",
   "./app.js",
+  "./photos.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

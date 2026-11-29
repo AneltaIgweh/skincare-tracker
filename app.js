@@ -9,6 +9,7 @@
     differinEnabled: false,
     days: {},
     tab: "today",
+    weeksPanel: "summary",
     guideTab: "mix",
     selectedDate: null,
     previewPhase: 1,
@@ -21,7 +22,13 @@
     pendingImport: null,
     pendingStart: null,
     formError: "",
-    importError: ""
+    importError: "",
+    photoAreas: [],
+    photoItems: [],
+    photoUrls: [],
+    dismissedPhotoWeeks: {},
+    compare: { areaId: "", weekA: 1, weekB: 2, slider: 50 },
+    photoMessage: ""
   };
   var previewDays = {};
   var liveTimers = {};
@@ -136,14 +143,7 @@
     return { mode: "dated", iso: state.selectedDate, rec: recDated, plan: built.plan, weekNumber: built.weekNumber };
   }
   function maxWeek() {
-    var cap = 12;
-    var todayWeek = R.weekNumberOf(state.startDate, todayISO());
-    if (todayWeek > 0) cap = Math.max(cap, todayWeek + 4);
-    Object.keys(state.days).forEach(function (iso) {
-      var week = R.weekNumberOf(state.startDate, iso);
-      if (week > cap) cap = week;
-    });
-    return cap;
+    return 2000;
   }
   function weekDates(week) {
     var start = R.weekStart(state.startDate, week);
@@ -157,6 +157,8 @@
   }
 
   function render() {
+    (state.photoUrls || []).forEach(function (url) { URL.revokeObjectURL(url); });
+    state.photoUrls = [];
     var y = keepScroll ? window.scrollY : 0;
     app.innerHTML = shell();
     syncLock();
@@ -171,10 +173,12 @@
     else window.scrollTo(0, 0);
     keepScroll = true;
     initVideos();
-    var scroller = document.querySelector(".days");
-    var chip = document.querySelector(".day-chip.is-selected");
-    if (scroller && chip) {
-      scroller.scrollLeft = chip.offsetLeft - (scroller.clientWidth - chip.clientWidth) / 2;
+    var weekChip = document.querySelector(".jump .chip.is-on");
+    if (weekChip && weekChip.parentElement) weekChip.parentElement.scrollLeft = Math.max(0, weekChip.offsetLeft - 16);
+    var dayScroller = document.querySelector(".days");
+    var dayChip = document.querySelector(".day-chip.is-selected");
+    if (dayScroller && dayChip) {
+      dayScroller.scrollLeft = dayChip.offsetLeft - (dayScroller.clientWidth - dayChip.clientWidth) / 2;
     }
     if (focusSheet) {
       var target = document.querySelector(".sheet .btn-primary") || document.querySelector(".sheet [data-action='close-sheet']");
@@ -241,6 +245,7 @@
     html += '<div class="today-head"><h2>' + esc(cur.plan.weekdayName) + (cur.iso ? ", " + esc(R.formatMedium(cur.iso)) : "") + '</h2>';
     if (cur.iso && cur.iso === todayISO()) html += '<span class="pill">Today</span>';
     html += '</div>';
+    html += renderPhotoPrompt(cur);
     html += '<details class="intro-details"><summary>This week\'s pace</summary><p class="intro">' + esc(cur.plan.intro) + '</p></details>';
     if (state.differinEnabled) {
       html += '<p class="callout">Differin is on for Tuesday and Thursday from week 8. It stays hidden until then, and never shares a night with BHA.</p>';
@@ -266,32 +271,29 @@
   function renderWeekNav(cur) {
     var title = "Week " + cur.plan.weekNumber;
     var range = "No dates yet";
+    var selected = cur.plan.weekNumber;
     if (cur.mode === "dated") {
       var dates = weekDates(cur.weekNumber);
       range = R.formatMedium(dates[0]) + " to " + R.formatMedium(dates[6]);
-      if (cur.plan.weekNumber > 4) title = "Week " + cur.plan.weekNumber;
-    } else if (state.previewWeek >= 8) {
-      title = "Ongoing";
-      range = "Same nightly plan as week 4, with Differin available";
-    }
-    var chips = "";
-    if (cur.mode === "preview") {
-      chips = previewChip(1, 1, "Week 1") + previewChip(2, 2, "Week 2") + previewChip(3, 3, "Week 3") + previewChip(4, 4, "Week 4") + previewChip(4, 8, "Ongoing");
     } else {
-      chips = [1, 2, 3, 4].map(function (week) {
-        return '<button type="button" class="chip' + (cur.weekNumber === week ? " is-on" : "") + '" data-action="go-week" data-week="' + week + '">Week ' + week + '</button>';
-      }).join("");
-      var todayWeek = R.weekNumberOf(state.startDate, todayISO());
-      if (todayWeek > 4) {
-        chips += '<button type="button" class="chip' + (cur.weekNumber === todayWeek ? " is-on" : "") + '" data-action="jump-today">Today</button>';
-      } else {
-        chips += '<button type="button" class="chip" data-action="jump-today">Today</button>';
-      }
+      selected = state.previewWeek;
+      if (state.previewWeek > 4) range = "Same nightly plan as week 4";
     }
+    var todayWeek = state.startDate ? R.weekNumberOf(state.startDate, todayISO()) : 0;
+    var last = Math.max(selected, todayWeek, 4) + 1;
+    if (last > maxWeek()) last = maxWeek();
+    var chips = "";
+    for (var week = 1; week <= last; week += 1) {
+      var on = week === selected;
+      if (cur.mode === "preview") chips += previewChip(Math.min(4, week), week, "Week " + week);
+      else chips += '<button type="button" class="chip' + (on ? " is-on" : "") + '" data-action="go-week" data-week="' + week + '">Week ' + week + '</button>';
+    }
+    chips += '<button type="button" class="chip" data-action="jump-today">Jump to today</button>';
     return '<div class="weekbar"><button type="button" class="icon-btn" data-action="shift-week" data-delta="-1" aria-label="Previous week">Prev</button>'
       + '<div class="week-copy"><strong>' + esc(title) + '</strong><span>' + esc(range) + '</span></div>'
       + '<button type="button" class="icon-btn" data-action="shift-week" data-delta="1" aria-label="Next week">Next</button></div>'
-      + '<div class="jump">' + chips + '</div>';
+      + '<div class="jump">' + chips + '</div>'
+      + '<form class="week-jump" data-action="jump-week-number"><label>Go to week <input name="week" type="number" min="1" max="' + maxWeek() + '" value="' + selected + '" inputmode="numeric"></label><button class="btn btn-small" type="submit">Go</button></form>';
   }
   function previewChip(phase, week, label) {
     var on = state.previewPhase === phase && state.previewWeek === week;
@@ -520,13 +522,119 @@
         var plan = planFrom(rec, state.previewPhase, state.previewWeek, weekday);
         rows += summaryButton(String(weekday), R.WEEKDAYS[weekday], "No date", R.completion(plan), "preview-day", "weekday");
       });
-      return renderWeekNav(cur) + '<section class="stack"><h2>Week summary</h2><p class="hint">Preview only. Set a start date to keep a history.</p>' + rows + '</section>';
+      var previewBody = state.weeksPanel === "photos"
+        ? renderPhotos()
+        : '<section class="stack"><h2>Week summary</h2><p class="hint">Preview only. Set a start date to keep a history and progress.</p>' + rows + '</section>';
+      return renderWeekNav(cur) + weekPanels() + previewBody;
     }
     var dates = weekDates(cur.weekNumber);
     dates.forEach(function (iso) {
       rows += summaryButton(iso, R.WEEKDAYS[R.weekdayIndex(iso)], R.formatMedium(iso), R.completion(planForIso(iso)), "open-date", "date");
     });
-    return renderWeekNav(cur) + '<section class="stack"><h2>Week summary</h2><p class="hint">Tap a day to see exactly what was checked.</p>' + rows + '</section>';
+    var summary = '<section class="stack"><h2>Week summary</h2><p class="hint">Tap a day to see exactly what was checked.</p>' + rows + '</section>';
+    var body = state.weeksPanel === "progress" ? renderProgress() : state.weeksPanel === "photos" ? renderPhotos() : summary;
+    return renderWeekNav(cur) + weekPanels() + body;
+  }
+  function weekPanels() {
+    var panels = [["summary", "Summary"], ["progress", "Progress"], ["photos", "Photos"]];
+    return '<div class="guide-switch">' + panels.map(function (panel) {
+      return '<button type="button" data-action="weeks-panel" data-panel="' + panel[0] + '" class="' + (state.weeksPanel === panel[0] ? "is-on" : "") + '">' + panel[1] + '</button>';
+    }).join("") + '</div>';
+  }
+  function percent(done, total) {
+    if (!total) return 0;
+    return Math.round((done / total) * 100);
+  }
+  function renderProgress() {
+    if (!state.startDate) return '<section class="panel stack"><h2>Progress</h2><p>Set a start date to see bars for each week.</p></section>';
+    var through = todayISO();
+    if (through < state.startDate) through = state.startDate;
+    var report = R.buildProgress(state.startDate, state.days, state.differinEnabled, through);
+    var totals = report.totals;
+    var rows = report.weeks.map(function (week) {
+      var morning = percent(week.morningDone, week.morningTotal);
+      var night = percent(week.nightDone, week.nightTotal);
+      return '<div class="chart-row"><button type="button" class="chart-label" data-action="go-week" data-week="' + week.week + '">Week ' + week.week + '</button>'
+        + '<div class="chart-bars"><span class="bar"><span style="width:' + morning + '%"></span></span><span class="bar night-bar"><span style="width:' + night + '%"></span></span></div>'
+        + '<span class="chart-num">' + morning + '% / ' + night + '%</span></div>';
+    }).join("");
+    return '<section class="stack"><h2>Progress</h2>'
+      + '<p>Current streak: ' + report.currentStreak + ' day' + (report.currentStreak === 1 ? "" : "s") + '. Best streak: ' + report.bestStreak + '.</p>'
+      + '<p class="hint">Each row is morning, then night.</p>'
+      + rows
+      + '<ul class="progress-list">'
+      + '<li>BHA nights used: ' + totals.bhaUsed + ' of ' + totals.bhaScheduled + '</li>'
+      + '<li>SA wash nights used: ' + totals.saUsed + ' of ' + totals.saScheduled + '</li>'
+      + '<li>AmLactin nights used: ' + totals.amlUsed + ' of ' + totals.amlScheduled + '</li>'
+      + '<li>Irritated days: ' + totals.irritatedDays + '</li>'
+      + '<li>Shaved leg days: ' + totals.shavedLegDays + '</li>'
+      + '<li>Shaved chin days: ' + totals.shavedChinDays + '</li>'
+      + '<li>Past days with nothing checked: ' + totals.skippedDays + '</li>'
+      + '</ul></section>';
+  }
+  function renderPhotoPrompt(cur) {
+    if (!state.startDate || cur.mode !== "dated") return "";
+    var week = cur.plan.weekNumber;
+    if (state.dismissedPhotoWeeks[String(week)]) return "";
+    var has = state.photoItems.some(function (photo) { return photo.weekNumber === week; });
+    if (has) return "";
+    return '<section class="panel stack"><h2>Take your Week ' + week + ' photos</h2>'
+      + '<p>Add a photo for each area you are tracking. Photos stay on this phone in this browser. They are not uploaded.</p>'
+      + '<button type="button" class="btn btn-primary" data-action="open-photos">Add photos</button>'
+      + '<button type="button" class="btn btn-ghost" data-action="dismiss-photo-prompt" data-week="' + week + '">Not now</button></section>';
+  }
+  function photoObjectUrl(blob) {
+    if (!blob) return "";
+    var url = URL.createObjectURL(blob);
+    state.photoUrls.push(url);
+    return url;
+  }
+  function renderPhotos() {
+    var week = state.startDate ? Math.max(1, R.weekNumberOf(state.startDate, state.selectedDate || todayISO()) || 1) : Math.max(1, state.previewWeek);
+    var quick = ["Face", "Chin", "Legs", "Scar"].map(function (name) {
+      return '<button type="button" class="btn btn-small" data-action="quick-area" data-name="' + name + '">' + name + '</button>';
+    }).join("");
+    var areas = state.photoAreas.map(function (area) {
+      var shots = state.photoItems.filter(function (photo) { return photo.areaId === area.id; });
+      var cards = shots.map(function (photo) {
+        return '<figure class="photo-card"><img src="' + photoObjectUrl(photo.blob) + '" alt="' + esc(area.name) + ' week ' + photo.weekNumber + '">'
+          + '<figcaption>Week ' + photo.weekNumber + '</figcaption>'
+          + '<button type="button" class="btn btn-small" data-action="delete-photo" data-id="' + esc(photo.id) + '">Delete</button></figure>';
+      }).join("");
+      return '<section class="panel stack"><h3>' + esc(area.name) + '</h3>'
+        + '<label class="btn">Add photo<input class="photo-input" data-action="pick-photo" data-area="' + esc(area.id) + '" data-week="' + week + '" type="file" accept="image/*" capture="environment"></label>'
+        + '<div class="photo-grid">' + (cards || '<p class="hint">No photos yet.</p>') + '</div></section>';
+    }).join("");
+    var areaOptions = state.photoAreas.map(function (area) {
+      return '<option value="' + esc(area.id) + '"' + (state.compare.areaId === area.id ? " selected" : "") + '>' + esc(area.name) + '</option>';
+    }).join("");
+    var compare = renderCompare(week);
+    return '<section class="stack"><h2>Progress photos</h2>'
+      + '<p class="privacy-note">Photos stay on this phone in this browser. They are not uploaded. Clearing Safari website data deletes them. Export a photos backup regularly.</p>'
+      + (state.photoMessage ? '<p class="error">' + esc(state.photoMessage) + '</p>' : '')
+      + '<form class="stack" data-action="add-area"><label class="field">New area<input name="area" type="text" maxlength="40" placeholder="Face, chin, legs, scar"></label><button class="btn" type="submit">Add area</button></form>'
+      + '<div class="jump">' + quick + '</div>'
+      + areas
+      + '<section class="panel stack"><h3>Compare two weeks</h3>'
+      + '<label class="field">Area<select data-action="compare-area">' + areaOptions + '</select></label>'
+      + '<div class="split"><label class="field">Week A<input data-action="compare-week" data-which="weekA" type="number" min="1" value="' + state.compare.weekA + '"></label>'
+      + '<label class="field">Week B<input data-action="compare-week" data-which="weekB" type="number" min="1" value="' + state.compare.weekB + '"></label></div>'
+      + compare
+      + '</section>'
+      + '<button type="button" class="btn" data-action="export-photos">Export photos backup</button>'
+      + '<button type="button" class="btn" data-action="pick-photo-import">Import photos backup</button>'
+      + '<input id="photo-import-file" type="file" accept="application/json,.json" hidden>'
+      + '<p class="hint">The routine export on Saved does not include these photos.</p></section>';
+  }
+  function renderCompare() {
+    var areaId = state.compare.areaId || (state.photoAreas[0] && state.photoAreas[0].id) || "";
+    var left = state.photoItems.filter(function (photo) { return photo.areaId === areaId && photo.weekNumber === state.compare.weekA; }).slice(-1)[0];
+    var right = state.photoItems.filter(function (photo) { return photo.areaId === areaId && photo.weekNumber === state.compare.weekB; }).slice(-1)[0];
+    if (!left || !right) return '<p class="hint">Pick an area and two weeks that each have a photo.</p>';
+    return '<div class="compare"><img class="compare-base" src="' + photoObjectUrl(left.blob) + '" alt="Week ' + state.compare.weekA + '">'
+      + '<div class="compare-top" style="width:' + state.compare.slider + '%"><img src="' + photoObjectUrl(right.blob) + '" alt="Week ' + state.compare.weekB + '"></div></div>'
+      + '<label class="field">Slider<input data-action="compare-slider" type="range" min="0" max="100" value="' + state.compare.slider + '"></label>'
+      + '<p class="hint">Left is week ' + state.compare.weekA + '. The overlay is week ' + state.compare.weekB + '.</p>';
   }
   function summaryButton(value, name, when, score, action, attr) {
     var pct = score.total ? Math.round((score.done / score.total) * 100) : 0;
@@ -593,6 +701,7 @@
       + toggleDifferin()
       + '<p class="hint">Differin stays hidden until you turn this on. Use it only after 4 weeks of the full routine (week 8 here), on Tuesday and Thursday. It replaces the night serum. Never the same night as BHA. Do not use it if you are pregnant or trying to conceive unless a doctor says it is okay.</p></section>';
     html += '<section class="panel stack"><h2>Backup</h2>'
+      + '<p class="hint">Checks export does not include progress photos. Use Export photos backup for those.</p>'
       + '<button type="button" class="btn btn-primary" data-action="export-json">Export JSON</button>'
       + '<button type="button" class="btn" data-action="export-csv">Export CSV</button>'
       + '<button type="button" class="btn" data-action="pick-import">Import JSON</button>'
@@ -1018,20 +1127,11 @@
     render();
   }
   function shiftPreview(delta) {
-    var ladder = [
-      { phase: 1, week: 1 },
-      { phase: 2, week: 2 },
-      { phase: 3, week: 3 },
-      { phase: 4, week: 4 },
-      { phase: 4, week: 8 }
-    ];
-    var index = 0;
-    ladder.forEach(function (step, i) {
-      if (step.phase === state.previewPhase && step.week === state.previewWeek) index = i;
-    });
-    var next = ladder[Math.max(0, Math.min(ladder.length - 1, index + delta))];
-    state.previewPhase = next.phase;
-    state.previewWeek = next.week;
+    var week = state.previewWeek + delta;
+    if (week < 1) week = 1;
+    if (week > maxWeek()) week = maxWeek();
+    state.previewWeek = week;
+    state.previewPhase = Math.min(4, week);
     state.banner = null;
     keepScroll = false;
     render();
@@ -1063,6 +1163,118 @@
     focusSheet = true;
     keepScroll = true;
     render();
+  }
+
+  function showPhotoError(err) {
+    state.photoMessage = (err && err.message) ? err.message : "Could not save that photo.";
+    keepScroll = true;
+    render();
+  }
+  function refreshPhotos() {
+    return window.PhotoStore.loadAll().then(function (data) {
+      state.photoAreas = data.areas;
+      state.photoItems = data.photos;
+      if (!state.compare.areaId && data.areas[0]) state.compare.areaId = data.areas[0].id;
+      state.photoMessage = "";
+      keepScroll = true;
+      render();
+    });
+  }
+  function addPhotoArea(name) {
+    var clean = window.PhotoStore.cleanAreaName(name);
+    if (!clean) {
+      state.photoMessage = "Give the area a short name.";
+      keepScroll = true;
+      render();
+      return;
+    }
+    var exists = state.photoAreas.some(function (area) { return area.name.toLowerCase() === clean.toLowerCase(); });
+    if (exists) {
+      state.photoMessage = "That area is already here.";
+      keepScroll = true;
+      render();
+      return;
+    }
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    window.PhotoStore.saveArea({ id: "area-" + Date.now(), name: clean }).then(refreshPhotos).catch(showPhotoError);
+  }
+  function fileToJpeg(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var maxSide = 1280;
+        var scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        var canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(function (blob) {
+          URL.revokeObjectURL(url);
+          if (!blob) reject(new Error("Could not save that photo."));
+          else resolve(blob);
+        }, "image/jpeg", 0.82);
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error("Could not read that photo."));
+      };
+      img.src = url;
+    });
+  }
+  function savePhotoFile(file, areaId, week) {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    fileToJpeg(file).then(function (blob) {
+      return window.PhotoStore.savePhoto({
+        id: "photo-" + Date.now(),
+        areaId: areaId,
+        weekNumber: week,
+        createdAt: new Date().toISOString(),
+        blob: blob
+      });
+    }).then(refreshPhotos).catch(showPhotoError);
+  }
+  function blobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        var text = String(reader.result || "");
+        var split = text.indexOf(",");
+        resolve(split >= 0 ? text.slice(split + 1) : text);
+      };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsDataURL(blob);
+    });
+  }
+  function exportPhotoBackup() {
+    Promise.all(state.photoItems.map(function (photo) {
+      return blobToBase64(photo.blob).then(function (dataBase64) {
+        return { id: photo.id, areaId: photo.areaId, weekNumber: photo.weekNumber, createdAt: photo.createdAt, dataBase64: dataBase64 };
+      });
+    })).then(function (photos) {
+      download("skincare-photos-backup.json", JSON.stringify(window.PhotoStore.buildPhotoBackup(state.photoAreas, photos)), "application/json");
+    }).catch(showPhotoError);
+  }
+  function importPhotoFile(file) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      var data;
+      try { data = JSON.parse(String(reader.result || "")); }
+      catch (err) { showPhotoError(new Error("That file is not valid JSON.")); return; }
+      var parsed = window.PhotoStore.parsePhotoBackup(data);
+      if (!parsed.ok) { showPhotoError(new Error(parsed.error)); return; }
+      var photos = parsed.photos.map(function (photo) {
+        return {
+          id: photo.id,
+          areaId: photo.areaId,
+          weekNumber: photo.weekNumber,
+          createdAt: photo.createdAt,
+          blob: window.PhotoStore.base64ToBlob(photo.dataBase64, photo.mime)
+        };
+      });
+      window.PhotoStore.replaceAll(parsed.areas, photos).then(refreshPhotos).catch(showPhotoError);
+    };
+    reader.readAsText(file);
   }
 
   document.addEventListener("click", function (event) {
@@ -1190,6 +1402,29 @@
       state.banner = null;
       keepScroll = false;
       render();
+    } else if (action === "weeks-panel") {
+      state.weeksPanel = node.getAttribute("data-panel") || "summary";
+      keepScroll = false;
+      render();
+    } else if (action === "open-photos") {
+      state.tab = "weeks";
+      state.weeksPanel = "photos";
+      keepScroll = false;
+      render();
+    } else if (action === "dismiss-photo-prompt") {
+      state.dismissedPhotoWeeks[String(node.getAttribute("data-week"))] = true;
+      try { localStorage.setItem("skincare-photo-prompts", JSON.stringify(state.dismissedPhotoWeeks)); } catch (err) {}
+      keepScroll = true;
+      render();
+    } else if (action === "quick-area") {
+      addPhotoArea(node.getAttribute("data-name"));
+    } else if (action === "delete-photo") {
+      window.PhotoStore.deletePhoto(node.getAttribute("data-id")).then(refreshPhotos).catch(showPhotoError);
+    } else if (action === "export-photos") {
+      exportPhotoBackup();
+    } else if (action === "pick-photo-import") {
+      var photoInput = document.getElementById("photo-import-file");
+      if (photoInput) photoInput.click();
     } else if (action === "body-extra") {
       var bodyRec = writeRecord();
       if (bodyRec.checks.indexOf("am-body") === -1) return;
@@ -1280,12 +1515,62 @@
 
   document.addEventListener("submit", function (event) {
     var form = event.target;
-    if (!form || form.getAttribute("data-action") !== "set-start") return;
-    event.preventDefault();
-    var input = form.querySelector("input[type='date']");
-    commitStart(input ? input.value : "");
+    if (!form || !form.getAttribute) return;
+    var formAction = form.getAttribute("data-action");
+    if (formAction === "set-start") {
+      event.preventDefault();
+      var input = form.querySelector("input[type='date']");
+      commitStart(input ? input.value : "");
+    } else if (formAction === "jump-week-number") {
+      event.preventDefault();
+      var week = Number(new FormData(form).get("week"));
+      if (!state.startDate) {
+        if (week < 1) week = 1;
+        if (week > maxWeek()) week = maxWeek();
+        state.previewWeek = week;
+        state.previewPhase = Math.min(4, week);
+        keepScroll = false;
+        render();
+      } else goWeek(week);
+    } else if (formAction === "add-area") {
+      event.preventDefault();
+      addPhotoArea(new FormData(form).get("area"));
+    }
+  });
+  document.addEventListener("input", function (event) {
+    if (event.target.getAttribute("data-action") !== "compare-slider") return;
+    state.compare.slider = Number(event.target.value);
+    var top = document.querySelector(".compare-top");
+    if (top) top.style.width = state.compare.slider + "%";
   });
   document.addEventListener("change", function (event) {
+    var changeAction = event.target.getAttribute("data-action");
+    if (changeAction === "compare-area") {
+      state.compare.areaId = event.target.value;
+      keepScroll = true;
+      render();
+      return;
+    }
+    if (changeAction === "compare-week") {
+      state.compare[event.target.getAttribute("data-which")] = Math.max(1, Number(event.target.value) || 1);
+      keepScroll = true;
+      render();
+      return;
+    }
+    if (changeAction === "pick-photo") {
+      var shot = event.target.files && event.target.files[0];
+      var areaId = event.target.getAttribute("data-area");
+      var shotWeek = Number(event.target.getAttribute("data-week")) || 1;
+      event.target.value = "";
+      if (shot) savePhotoFile(shot, areaId, shotWeek);
+      return;
+    }
+    if (event.target.id === "photo-import-file") {
+      var photoFile = event.target.files && event.target.files[0];
+      event.target.value = "";
+      if (photoFile) importPhotoFile(photoFile);
+      return;
+    }
     if (event.target.id !== "import-file") return;
     var file = event.target.files && event.target.files[0];
     event.target.value = "";
@@ -1323,7 +1608,12 @@
 
   load();
   ensureSelection();
+  try { state.dismissedPhotoWeeks = JSON.parse(localStorage.getItem("skincare-photo-prompts") || "{}") || {}; } catch (err) { state.dismissedPhotoWeeks = {}; }
   render();
+  if (window.PhotoStore) {
+    window.PhotoStore.loadAll().then(refreshPhotos).catch(function () {});
+  }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
     navigator.serviceWorker.register("./sw.js").catch(function () {});
   }
