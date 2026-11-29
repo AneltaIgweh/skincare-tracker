@@ -29,6 +29,7 @@ jobs:
           mkdir -p _site/icons
           cp index.html styles.css routine.js app.js sw.js manifest.webmanifest .nojekyll _site/
           cp icons/* _site/icons/
+          cp -r assets _site/assets
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

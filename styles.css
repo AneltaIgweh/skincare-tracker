@@ -400,6 +400,15 @@ main {
   font-size: 0.85rem;
   font-weight: 700;
 }
+.player { display: flex; flex-direction: column; gap: 8px; }
+.tutorial-video {
+  width: 100%;
+  background: #1c2824;
+  border-radius: 16px;
+  display: block;
+}
+.player-controls { display: flex; gap: 8px; }
+.player-controls .btn { flex: 1; }
 .stage {
   display: grid;
   grid-template-columns: 1fr 92px;

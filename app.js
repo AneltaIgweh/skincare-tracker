@@ -60,7 +60,7 @@
     return state.days[state.selectedDate] || null;
   }
   function isEmptyDay(rec) {
-    return !rec.checks.length && !rec.shavedLegs && !rec.shavedChin && !rec.irritated && !rec.rtExtra && !Object.keys(rec.timers || {}).length;
+    return !rec.checks.length && !rec.shavedLegs && !rec.shavedChin && !rec.irritated && !rec.rtExtra && !rec.bodyExtra && !Object.keys(rec.timers || {}).length;
   }
   function save() {
     if (state.startDate) {
@@ -111,7 +111,8 @@
       shavedChin: rec.shavedChin,
       irritated: rec.irritated,
       differinEnabled: state.differinEnabled,
-      rtExtra: rec.rtExtra
+      rtExtra: rec.rtExtra,
+      bodyExtra: rec.bodyExtra
     });
   }
   function current() {
@@ -169,6 +170,7 @@
     if (keepScroll) window.scrollTo(0, y);
     else window.scrollTo(0, 0);
     keepScroll = true;
+    initVideos();
     var scroller = document.querySelector(".days");
     var chip = document.querySelector(".day-chip.is-selected");
     if (scroller && chip) {
@@ -349,6 +351,11 @@
       : '<button type="button" class="btn btn-small" data-action="extra" data-delta="1">Log an extra Radiant Tone use</button>';
     if ((cur.rec.rtExtra || 0) > 0) {
       extra += '<button type="button" class="btn btn-small btn-ghost" data-action="extra" data-delta="-1">Remove extra use</button>';
+    }
+    if ((cur.rec.checks || []).indexOf("am-body") !== -1) {
+      extra += meter.body >= 2
+        ? '<button type="button" class="btn btn-small" disabled>Body cream is at 2 uses</button>'
+        : '<button type="button" class="btn btn-small" data-action="body-extra">Log a second body cream use</button>';
     }
     return '<section class="panel meter"><div class="meter-row"><strong>Radiant Tone ' + meter.total + ' of ' + meter.limit + '</strong><div class="pips" aria-hidden="true">' + pips + '</div></div>'
       + '<p class="hint">Body cream ' + meter.body + ' of ' + meter.bodyLimit + '. ' + esc(meter.note) + '</p>'
@@ -655,13 +662,13 @@
       + '<h2 id="sheet-title">' + esc(product.name) + '</h2>'
       + '<span class="finish-pill">' + esc(product.finish) + '</span>'
       + '<p>' + esc(item.line || product.amountLabel) + '</p>'
-      + stageHTML(product, item.diagram)
+      + videoHTML(item.productId)
+      + timerButton
       + '<p><strong>' + esc(product.motionLabel) + '</strong></p>'
       + '<div class="where"><div><h3>Where it goes</h3><ul>' + list(product.use) + '</ul></div>'
       + '<div><h3>Keep it off</h3><ul>' + list(product.avoidText) + '</ul></div></div>'
       + '<h3>Steps</h3><ol class="steps">' + list(product.steps) + '</ol>'
-      + '<h3>Cautions</h3><ul>' + list(product.cautions) + '</ul>'
-      + timerButton,
+      + '<h3>Cautions</h3><ul>' + list(product.cautions) + '</ul>',
       (canCheck ? '<button type="button" class="btn btn-primary" data-action="tutorial-done" data-id="' + esc(item.id) + '">Mark done</button>' : '')
       + '<button type="button" class="btn btn-ghost" data-action="close-sheet">Close</button>');
   }
@@ -714,7 +721,7 @@
       + '<h2 id="sheet-title">' + esc(item.name) + '</h2>'
       + (item.tag ? '<span class="tag">' + esc(item.tag) + '</span>' : '')
       + '<p>' + esc(item.line) + '</p>'
-      + stageHTML(product, item.diagram)
+      + videoHTML(item.productId)
       + '<p>' + esc(product.motionLabel) + '</p>'
       + '<button type="button" class="btn" data-action="open-tutorial" data-id="' + esc(item.id) + '">Full how-to</button>',
       actions);
@@ -729,6 +736,24 @@
       + '<div class="sheet-body">' + body + '</div><div class="sheet-actions">' + actions + '</div></div></div>';
   }
 
+  function videoHTML(productId) {
+    if (!R.PRODUCTS[productId]) return "";
+    var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var playLabel = reduce ? "Play" : "Pause";
+    return '<div class="player"><video class="tutorial-video" poster="assets/videos/' + productId + '.jpg" playsinline webkit-playsinline muted loop preload="metadata"' + (reduce ? "" : " autoplay") + '>'
+      + '<source src="assets/videos/' + productId + '.mp4" type="video/mp4"></video>'
+      + '<div class="player-controls">'
+      + '<button type="button" class="btn btn-small" data-action="video-toggle">' + playLabel + '</button>'
+      + '<button type="button" class="btn btn-small" data-action="video-replay">Replay</button>'
+      + '</div></div>';
+  }
+  function initVideos() {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    document.querySelectorAll("video.tutorial-video").forEach(function (video) {
+      var pending = video.play();
+      if (pending && pending.catch) pending.catch(function () {});
+    });
+  }
   function stageHTML(product, override) {
     var hot = override && override.hot ? override.hot : product.hot;
     var avoid = override && override.avoid ? override.avoid : product.avoid;
@@ -879,6 +904,7 @@
     var had = rec.checks.indexOf(id) !== -1;
     if (had) rec.checks = rec.checks.filter(function (existing) { return existing !== id; });
     else rec.checks.push(id);
+    if (had && id === "am-body") rec.bodyExtra = 0;
     if (!had && item.wait) {
       rec.timers[id] = {
         startedAt: Date.now(),
@@ -1033,6 +1059,26 @@
     var node = event.target.closest("[data-action]");
     if (!node) return;
     var action = node.getAttribute("data-action");
+    if (action === "video-toggle" || action === "video-replay") {
+      var player = node.closest(".player");
+      var video = player && player.querySelector("video");
+      if (!video) return;
+      if (action === "video-replay") {
+        video.currentTime = 0;
+        var replay = video.play();
+        if (replay && replay.catch) replay.catch(function () {});
+        var toggleBtn = player.querySelector("[data-action='video-toggle']");
+        if (toggleBtn) toggleBtn.textContent = "Pause";
+      } else if (video.paused) {
+        var started = video.play();
+        if (started && started.catch) started.catch(function () {});
+        node.textContent = "Pause";
+      } else {
+        video.pause();
+        node.textContent = "Play";
+      }
+      return;
+    }
     if (action === "toggle-check") toggleCheck(node.getAttribute("data-id"));
     else if (action === "open-tutorial") {
       state.tutorialId = node.getAttribute("data-id");
@@ -1123,6 +1169,21 @@
       }
       state.banner = null;
       keepScroll = false;
+      render();
+    } else if (action === "body-extra") {
+      var bodyRec = writeRecord();
+      if (bodyRec.checks.indexOf("am-body") === -1) return;
+      bodyRec.bodyExtra = 1;
+      var bodyView = current();
+      state.banner = {
+        title: "Body cream is now " + (bodyView.plan.meter ? bodyView.plan.meter.body : 2) + " of 2.",
+        waitId: "",
+        waitNote: "",
+        nextText: bodyView.plan.meter ? bodyView.plan.meter.note : "",
+        hints: ["Do not apply Eucerin body cream again today."]
+      };
+      save();
+      keepScroll = true;
       render();
     } else if (action === "extra") {
       var rec = writeRecord();

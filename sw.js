@@ -1,4 +1,4 @@
-var CACHE = "skincare-routine-v1";
+var CACHE = "skincare-routine-v2";
 var ASSETS = [
   "./",
   "./index.html",

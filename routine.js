@@ -695,7 +695,7 @@
   }
 
   function applyLimits(items, ctx) {
-    var rt = radiantCount(ctx.checks, ctx.rtExtra);
+    var rt = radiantCount(ctx.checks, ctx.rtExtra, ctx.bodyExtra);
     items.forEach(function (item) {
       if (item.virtual || item.status === "blocked" || item.status === "done") return;
       if (item.productId !== "serum" && item.productId !== "body") return;
@@ -765,13 +765,19 @@
         text: "SA wash or AmLactin is on tonight. Do not add Eucerin body cream on those spots in this same session."
       });
     }
-    if (bodyOn && !checks.has("am-scar") && ctx.phase >= 2 && !ctx.irritated) {
+    if (ctx.phase >= 2 && !ctx.irritated) {
       warnings.push({
         level: "info",
-        text: "Put scar gel on the surgery scars first and let it dry. Body cream goes around the scars, never under the gel."
+        text: "No lotion under the scar gel. Creams go around the scars after the gel dries 4 to 5 minutes."
       });
     }
-    var rt = radiantCount(checks, ctx.rtExtra);
+    if (amlactinPlanned(ctx)) {
+      warnings.push({
+        level: "info",
+        text: "AmLactin can make legs more sensitive to the sun. Use sunscreen on exposed legs while you use it, and for a week after you stop."
+      });
+    }
+    var rt = radiantCount(checks, ctx.rtExtra, ctx.bodyExtra);
     if (rt.total >= 4) {
       warnings.push({
         level: "stop",
@@ -814,7 +820,8 @@
       shavedChin: !!input.shavedChin,
       irritated: !!input.irritated,
       differinEnabled: !!input.differinEnabled,
-      rtExtra: clampExtra(input.rtExtra)
+      rtExtra: clampExtra(input.rtExtra),
+      bodyExtra: clampBody(input.bodyExtra)
     };
     var items = [];
     STEPS.forEach(function (step) {
@@ -905,7 +912,8 @@
         shavedChin: rec.shavedChin,
         irritated: rec.irritated,
         differinEnabled: !!differinEnabled,
-        rtExtra: rec.rtExtra
+        rtExtra: rec.rtExtra,
+        bodyExtra: rec.bodyExtra
       })
     };
   }
@@ -995,7 +1003,7 @@
 function becauseOfToday(record) {
   var because = [];
   var checks = (record && record.checks) || [];
-  var rt = radiantCount(checks, record && record.rtExtra);
+  var rt = radiantCount(checks, record && record.rtExtra, record && record.bodyExtra);
   if (record && record.shavedLegs) {
     because.push("Legs were shaved today. Leg acids can restart tomorrow if they are on the schedule.");
   }
@@ -1021,9 +1029,10 @@ function describeTomorrow(startDate, iso, record, differinEnabled) {
   return { iso: next, built: built, because: becauseOfToday(record) };
 }
 
-  function radiantCount(checks, rtExtra) {
-    var total = clampExtra(rtExtra);
-    var body = 0;
+  function radiantCount(checks, rtExtra, bodyExtra) {
+    var extraBody = clampBody(bodyExtra);
+    var total = clampExtra(rtExtra) + extraBody;
+    var body = extraBody;
     if (hasCheck(checks, "am-serum")) total += 1;
     if (hasCheck(checks, "pm-serum")) total += 1;
     if (hasCheck(checks, "am-body")) {
@@ -1031,6 +1040,12 @@ function describeTomorrow(startDate, iso, record, differinEnabled) {
       body += 1;
     }
     return { total: total, body: body, limit: 4, bodyLimit: 2 };
+  }
+
+  function amlactinPlanned(ctx) {
+    if (ctx.irritated || ctx.shavedLegs || ctx.phase < 2) return false;
+    if (ctx.phase === 2) return ctx.weekday === 1 || ctx.weekday === 3 || ctx.weekday === 6;
+    return true;
   }
 
   function hasCheck(checks, id) {
@@ -1047,6 +1062,12 @@ function describeTomorrow(startDate, iso, record, differinEnabled) {
     var n = parseInt(value, 10);
     if (!isFinite(n) || n < 0) return 0;
     if (n > 6) return 6;
+    return n;
+  }
+  function clampBody(value) {
+    var n = parseInt(value, 10);
+    if (!isFinite(n) || n < 0) return 0;
+    if (n > 2) return 2;
     return n;
   }
 
@@ -1094,7 +1115,7 @@ function describeTomorrow(startDate, iso, record, differinEnabled) {
     return Math.floor(diff / 7) + 1;
   }
   function blankDay() {
-    return { checks: [], shavedLegs: false, shavedChin: false, irritated: false, rtExtra: 0, timers: {} };
+    return { checks: [], shavedLegs: false, shavedChin: false, irritated: false, rtExtra: 0, bodyExtra: 0, timers: {} };
   }
 
   function findItem(plan, id) {
@@ -1140,7 +1161,7 @@ function describeTomorrow(startDate, iso, record, differinEnabled) {
       ["Skincare routine history"],
       ["Start date", state.startDate || ""],
       ["Differin enabled", state.differinEnabled ? "yes" : "no"],
-      ["Date", "Weekday", "Week", "Part of day", "Product", "Details", "Result", "Reason", "Shaved legs", "Shaved chin or jawline", "Skin irritated", "Radiant Tone extra uses"]
+      ["Date", "Weekday", "Week", "Part of day", "Product", "Details", "Result", "Reason", "Shaved legs", "Shaved chin or jawline", "Skin irritated", "Radiant Tone extra uses", "Body cream extra uses"]
     ];
     list.forEach(function (iso) {
       var rec = days[iso] || blankDay();
@@ -1159,7 +1180,8 @@ function describeTomorrow(startDate, iso, record, differinEnabled) {
           rec.shavedLegs ? "yes" : "no",
           rec.shavedChin ? "yes" : "no",
           rec.irritated ? "yes" : "no",
-          String(clampExtra(rec.rtExtra))
+          String(clampExtra(rec.rtExtra)),
+          String(clampBody(rec.bodyExtra))
         ]);
       });
     });
@@ -1222,6 +1244,7 @@ function describeTomorrow(startDate, iso, record, differinEnabled) {
         shavedChin: !!rec.shavedChin,
         irritated: !!rec.irritated,
         rtExtra: clampExtra(rec.rtExtra),
+        bodyExtra: clampBody(rec.bodyExtra),
         timers: sanitizeTimers(rec.timers)
       };
     });
@@ -1241,7 +1264,8 @@ function describeTomorrow(startDate, iso, record, differinEnabled) {
       "Start slowly. Do not begin every active on day one.",
       "Keep acids apart. Do not stack exfoliants on the same spot in the same session.",
       "Pat, never scrub. No face brushes, scrubs, or rubbing with a towel.",
-      "Dark spots usually need 8 to 12 weeks of steady use to fade."
+      "Dark spots usually need 8 to 12 weeks of steady use to fade.",
+      "Patch test anything new on the side of the neck or inner arm for 2 to 3 days before using it on a larger area."
     ],
     mix: [
       { combo: "Eucerin serum + BHA on the chin", rule: "Not on the chin the same night. On BHA nights, serum goes everywhere except the chin.", why: "Avoids stacking actives on the same small area." },
