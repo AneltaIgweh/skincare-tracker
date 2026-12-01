@@ -99,7 +99,8 @@
       ]
     },
     sunscreen: {
-      name: "Beauty of Joseon sunscreen",
+      name: "Beauty of Joseon Relief Sun: Rice + Niacinamide SPF50+",
+      formerly: "Formerly called Rice + Probiotics. Same formula, so either tube is fine.",
       finish: "Leave on",
       amountKey: "fingers",
       amountLabel: "Two finger-lengths for face and neck",
