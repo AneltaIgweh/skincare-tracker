@@ -769,6 +769,7 @@
     return sheet("How to apply", ''
       + '<p class="kicker">How to apply</p>'
       + '<h2 id="sheet-title">' + esc(product.name) + '</h2>'
+      + (product.formerly ? '<p class="hint">' + esc(product.formerly) + '</p>' : '')
       + '<span class="finish-pill">' + esc(product.finish) + '</span>'
       + '<p>' + esc(item.line || product.amountLabel) + '</p>'
       + videoHTML(item.productId)
@@ -849,7 +850,7 @@
     if (!R.PRODUCTS[productId]) return "";
     var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var playLabel = reduce ? "Play" : "Pause";
-    return '<div class="player"><video class="tutorial-video" poster="assets/videos/' + productId + '.jpg" playsinline webkit-playsinline muted preload="metadata"' + (reduce ? "" : " autoplay loop") + '>'
+    return '<div class="player"><video class="tutorial-video" poster="assets/videos/' + productId + '.jpg" aria-label="' + esc(R.PRODUCTS[productId].name) + ' tutorial" playsinline webkit-playsinline muted preload="metadata"' + (reduce ? "" : " autoplay loop") + '>'
       + '<source src="assets/videos/' + productId + '.mp4" type="video/mp4"></video>'
       + '<div class="player-controls">'
       + '<button type="button" class="btn btn-small btn-sound" data-action="video-unmute">Tap for sound</button>'
