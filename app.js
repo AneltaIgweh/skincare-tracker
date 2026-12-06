@@ -583,6 +583,11 @@
       + '<button type="button" class="btn btn-primary" data-action="open-photos">Add photos</button>'
       + '<button type="button" class="btn btn-ghost" data-action="dismiss-photo-prompt" data-week="' + week + '">Not now</button></section>';
   }
+  function photoPicker(areaId, week, label, useCamera) {
+    return '<label class="btn photo-choice' + (useCamera ? " btn-primary" : "") + '">' + label
+      + '<input class="photo-input" type="file" accept="image/*"' + (useCamera ? ' capture="environment"' : '')
+      + ' data-action="pick-photo" data-area="' + esc(areaId) + '" data-week="' + week + '" aria-label="' + esc(label) + '"></label>';
+  }
   function photoObjectUrl(blob) {
     if (!blob) return "";
     var url = URL.createObjectURL(blob);
@@ -602,7 +607,10 @@
           + '<button type="button" class="btn btn-small" data-action="delete-photo" data-id="' + esc(photo.id) + '">Delete</button></figure>';
       }).join("");
       return '<section class="panel stack"><h3>' + esc(area.name) + '</h3>'
-        + '<label class="btn">Add photo<input class="photo-input" data-action="pick-photo" data-area="' + esc(area.id) + '" data-week="' + week + '" type="file" accept="image/*" capture="environment"></label>'
+        + '<div class="photo-actions">'
+        + photoPicker(area.id, week, "Take photo", true)
+        + photoPicker(area.id, week, "Choose from library", false)
+        + '</div>'
         + '<div class="photo-grid">' + (cards || '<p class="hint">No photos yet.</p>') + '</div></section>';
     }).join("");
     var areaOptions = state.photoAreas.map(function (area) {
@@ -1199,26 +1207,48 @@
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
     window.PhotoStore.saveArea({ id: "area-" + Date.now(), name: clean }).then(refreshPhotos).catch(showPhotoError);
   }
+  function paintPhoto(source, width, height, resolve, reject) {
+    var maxSide = 1600;
+    var scale = Math.min(1, maxSide / Math.max(width || 1, height || 1));
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round((width || 1) * scale));
+    canvas.height = Math.max(1, Math.round((height || 1) * scale));
+    var ctx = canvas.getContext("2d");
+    if (!ctx) {
+      reject(new Error("Could not save that photo. Try a smaller image."));
+      return;
+    }
+    try {
+      ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    } catch (err) {
+      reject(new Error("Could not save that photo. Try a smaller image."));
+      return;
+    }
+    canvas.toBlob(function (blob) {
+      if (!blob) reject(new Error("Could not save that photo. Try a smaller image."));
+      else resolve(blob);
+    }, "image/jpeg", 0.85);
+  }
   function fileToJpeg(file) {
     return new Promise(function (resolve, reject) {
       var url = URL.createObjectURL(file);
       var img = new Image();
       img.onload = function () {
-        var maxSide = 1280;
-        var scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        var canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(function (blob) {
-          URL.revokeObjectURL(url);
-          if (!blob) reject(new Error("Could not save that photo."));
-          else resolve(blob);
-        }, "image/jpeg", 0.82);
+        URL.revokeObjectURL(url);
+        paintPhoto(img, img.width, img.height, resolve, reject);
       };
       img.onerror = function () {
         URL.revokeObjectURL(url);
-        reject(new Error("Could not read that photo."));
+        if (typeof createImageBitmap !== "function") {
+          reject(new Error("Could not read that photo. Try Choose from library, or take a new photo."));
+          return;
+        }
+        createImageBitmap(file).then(function (bitmap) {
+          paintPhoto(bitmap, bitmap.width, bitmap.height, resolve, reject);
+          bitmap.close && bitmap.close();
+        }).catch(function () {
+          reject(new Error("Could not read that photo. Try Choose from library, or take a new photo."));
+        });
       };
       img.src = url;
     });
@@ -1279,6 +1309,7 @@
   }
 
   document.addEventListener("click", function (event) {
+    if (event.target && event.target.tagName === "INPUT" && event.target.type === "file") return;
     var node = event.target.closest("[data-action]");
     if (!node) return;
     var action = node.getAttribute("data-action");

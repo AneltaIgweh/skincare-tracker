@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
 const R = require("../routine.js");
 const P = require("../photos.js");
 
@@ -98,4 +100,21 @@ test("photo names, missing weeks, and backups stay on device data only", () => {
   assert.equal(parsed.ok, true);
   assert.equal(parsed.photos[0].weekNumber, 2);
   assert.equal(P.parsePhotoBackup({ version: 1, days: {} }).ok, false);
+});
+
+test("photo buttons are real file inputs the phone can open", () => {
+  const app = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "styles.css"), "utf8");
+  assert.match(app, /Take photo/);
+  assert.match(app, /Choose from library/);
+  assert.match(app, /accept="image\/\*"/);
+  assert.match(app, /capture="environment"/);
+  assert.match(app, /useCamera \? ' capture="environment"' : ''/);
+  assert.match(css, /\.photo-input\s*\{[^}]*opacity:\s*0/s);
+  assert.equal(/\.photo-input\s*\{[^}]*display:\s*none/s.test(css), false);
+  assert.equal(/\.photo-input\s*\{[^}]*clip:\s*rect\(0/s.test(css), false);
+  assert.match(app, /maxSide = 1600/);
+  assert.match(app, /"image\/jpeg", 0\.85/);
+  const sw = fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8");
+  assert.match(sw, /skincare-routine-v4/);
 });
